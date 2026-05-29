@@ -1,0 +1,985 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Markdown → Mermaid</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,700;9..144,900&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pako@2.1.0/dist/pako.min.js"></script>
+<style>
+  :root {
+    --bg: #f3ece0;
+    --bg-2: #e8dfcb;
+    --paper: #fbf7ee;
+    --ink: #1c1917;
+    --ink-2: #6b6359;
+    --accent: #b8410f;
+    --accent-2: #1f3b2e;
+    --line: #1c1917;
+    --shadow: rgba(28, 25, 23, 0.18);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    font-family: 'Fraunces', Georgia, serif;
+    background: var(--bg);
+    color: var(--ink);
+    display: flex;
+    flex-direction: column;
+    background-image:
+      radial-gradient(circle at 1px 1px, rgba(28,25,23,0.05) 1px, transparent 0);
+    background-size: 22px 22px;
+  }
+  header {
+    padding: 18px 32px;
+    border-bottom: 2px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--bg);
+    gap: 24px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+  }
+  .brand h1 {
+    font-family: 'Fraunces', serif;
+    font-weight: 900;
+    font-size: 30px;
+    letter-spacing: -0.025em;
+    font-variation-settings: 'opsz' 144;
+    line-height: 1;
+  }
+  .brand .arrow {
+    color: var(--accent);
+    font-size: 28px;
+    font-weight: 400;
+    font-style: italic;
+  }
+  .brand .tag {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.18em;
+    color: var(--ink-2);
+    padding: 4px 10px;
+    border: 1px solid var(--line);
+    background: var(--paper);
+  }
+  .actions {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+  .modes {
+    display: flex;
+    border: 1.5px solid var(--line);
+    background: var(--paper);
+  }
+  .modes button {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.14em;
+    background: transparent;
+    border: none;
+    padding: 9px 16px;
+    cursor: pointer;
+    color: var(--ink);
+    border-right: 1px solid var(--line);
+    transition: background 0.15s;
+  }
+  .modes button:last-child { border-right: none; }
+  .modes button:hover:not(.active) { background: var(--bg-2); }
+  .modes button.active {
+    background: var(--ink);
+    color: var(--bg);
+  }
+  .btn-ghost {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.14em;
+    background: var(--paper);
+    border: 1.5px solid var(--line);
+    padding: 9px 14px;
+    cursor: pointer;
+    color: var(--ink);
+  }
+  .btn-ghost:hover { background: var(--ink); color: var(--bg); }
+  main {
+    display: grid;
+    grid-template-columns: minmax(320px, 1fr) minmax(420px, 1.3fr);
+    flex: 1;
+    overflow: hidden;
+    min-height: 0;
+  }
+  .pane {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    min-height: 0;
+  }
+  .pane-head {
+    padding: 11px 22px;
+    border-bottom: 1px solid var(--line);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.18em;
+    color: var(--ink-2);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: var(--bg-2);
+  }
+  .pane-head .dot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    background: var(--accent);
+    border-radius: 50%;
+    margin-right: 8px;
+    vertical-align: 1px;
+  }
+  .pane.input { border-right: 2px solid var(--line); }
+  textarea {
+    flex: 1;
+    width: 100%;
+    border: none;
+    outline: none;
+    padding: 26px 30px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    line-height: 1.75;
+    background: var(--paper);
+    color: var(--ink);
+    resize: none;
+    tab-size: 2;
+  }
+  textarea::selection { background: var(--accent); color: var(--paper); }
+  .output {
+    flex: 1;
+    overflow: auto;
+    padding: 26px;
+    background: var(--bg);
+  }
+  .diagram-block {
+    background: var(--paper);
+    border: 1.5px solid var(--line);
+    margin-bottom: 22px;
+    box-shadow: 5px 5px 0 var(--ink);
+  }
+  .diagram-block .db-head {
+    padding: 9px 16px;
+    border-bottom: 1px solid var(--line);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.15em;
+    background: var(--bg-2);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .diagram-block .db-head .label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .diagram-block .db-head .badge {
+    background: var(--accent);
+    color: var(--paper);
+    padding: 2px 7px;
+    font-size: 9px;
+    letter-spacing: 0.12em;
+  }
+  .diagram-block .db-head .badge.embedded {
+    background: var(--accent-2);
+  }
+  .diagram-block .db-head .badge.raw {
+    background: var(--ink);
+    color: var(--bg);
+  }
+  .diagram-block .db-body {
+    padding: 24px;
+    overflow: auto;
+    display: flex;
+    justify-content: center;
+    background:
+      linear-gradient(var(--paper), var(--paper)) padding-box,
+      repeating-linear-gradient(
+        45deg,
+        rgba(28,25,23,0.02),
+        rgba(28,25,23,0.02) 2px,
+        transparent 2px,
+        transparent 10px
+      );
+  }
+  .diagram-block .db-body svg {
+    max-width: 100%;
+    height: auto;
+  }
+  .copy-btn {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9px;
+    background: transparent;
+    border: 1px solid var(--line);
+    padding: 4px 9px;
+    cursor: pointer;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: var(--ink);
+  }
+  .copy-btn:hover {
+    background: var(--ink);
+    color: var(--paper);
+  }
+  details.code-view {
+    border-top: 1px dashed var(--ink-2);
+  }
+  details.code-view summary {
+    padding: 9px 16px;
+    cursor: pointer;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.15em;
+    background: var(--bg-2);
+    color: var(--ink-2);
+    list-style: none;
+    user-select: none;
+  }
+  details.code-view summary::-webkit-details-marker { display: none; }
+  details.code-view summary::before {
+    content: '+';
+    display: inline-block;
+    margin-right: 8px;
+    font-weight: 700;
+    color: var(--accent);
+  }
+  details[open].code-view summary::before {
+    content: '−';
+  }
+  details.code-view pre {
+    padding: 18px 20px;
+    background: var(--ink);
+    color: var(--bg);
+    overflow-x: auto;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    line-height: 1.65;
+  }
+  .empty {
+    color: var(--ink-2);
+    text-align: center;
+    padding: 70px 24px;
+    font-family: 'Fraunces', serif;
+    font-style: italic;
+    font-size: 17px;
+    border: 1.5px dashed var(--ink-2);
+    background: var(--paper);
+  }
+  .empty .e-mono {
+    display: block;
+    margin-top: 12px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.15em;
+    font-style: normal;
+  }
+  .error {
+    background: #fef2f2;
+    border: 1.5px solid var(--accent);
+    padding: 14px 18px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: var(--accent);
+    line-height: 1.55;
+    white-space: pre-wrap;
+    width: 100%;
+    text-align: left;
+  }
+  .clean-btn {
+    margin-top: 12px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    background: var(--accent);
+    color: var(--paper);
+    border: 1.5px solid var(--accent);
+    padding: 8px 14px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    box-shadow: 3px 3px 0 var(--ink);
+    transition: transform 0.1s;
+  }
+  .clean-btn:hover { transform: translate(-1px, -1px); box-shadow: 4px 4px 0 var(--ink); }
+  .clean-btn:active { transform: translate(1px, 1px); box-shadow: 2px 2px 0 var(--ink); }
+  .clean-btn .sparkle { font-size: 14px; }
+  .host-btn {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9px;
+    background: var(--accent-2);
+    color: var(--paper);
+    border: 1px solid var(--accent-2);
+    padding: 4px 9px;
+    cursor: pointer;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    margin-left: 6px;
+  }
+  .host-btn:hover { background: var(--ink); border-color: var(--ink); }
+  .host-btn.active { background: var(--ink); border-color: var(--ink); }
+  .host-panel {
+    border-top: 1px dashed var(--ink-2);
+    background: var(--bg-2);
+    padding: 14px 16px;
+    display: none;
+  }
+  .host-panel.open { display: block; }
+  .host-panel .hp-title {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9px;
+    text-transform: uppercase;
+    letter-spacing: 0.18em;
+    color: var(--ink-2);
+    margin-bottom: 10px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .host-panel .hp-title .pulse {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent-2);
+    animation: pulse 2s infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.3; }
+  }
+  .host-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+    background: var(--paper);
+    border: 1px solid var(--line);
+    padding: 6px 8px;
+  }
+  .host-row:last-child { margin-bottom: 0; }
+  .host-row .hr-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9px;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: var(--ink-2);
+    flex-shrink: 0;
+    width: 72px;
+  }
+  .host-row .hr-url {
+    flex: 1;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: var(--ink);
+    text-overflow: ellipsis;
+    overflow: hidden;
+    white-space: nowrap;
+    min-width: 0;
+  }
+  .host-row .hr-action {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9px;
+    background: transparent;
+    border: 1px solid var(--line);
+    padding: 4px 8px;
+    cursor: pointer;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--ink);
+    text-decoration: none;
+    flex-shrink: 0;
+  }
+  .host-row .hr-action:hover { background: var(--ink); color: var(--paper); }
+  .host-panel .hp-note {
+    margin-top: 10px;
+    font-family: 'Fraunces', serif;
+    font-style: italic;
+    font-size: 12px;
+    color: var(--ink-2);
+  }
+  footer {
+    padding: 9px 32px;
+    border-top: 1px solid var(--line);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: var(--ink-2);
+    text-transform: uppercase;
+    letter-spacing: 0.15em;
+    display: flex;
+    justify-content: space-between;
+    background: var(--bg-2);
+  }
+  footer .hint { color: var(--ink); }
+  @media (max-width: 820px) {
+    main { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+    .pane.input { border-right: none; border-bottom: 2px solid var(--line); }
+    header { padding: 14px 18px; }
+    .brand h1 { font-size: 22px; }
+  }
+</style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>Markdown <span class="arrow">→</span> Mermaid</h1>
+      <span class="tag">viewer · v1.0</span>
+    </div>
+    <div class="actions">
+      <div class="modes" id="modes" role="tablist">
+        <button data-mode="diagrams" class="active" title="Render mermaid — fenced ```mermaid blocks or raw">Diagrams</button>
+        <button data-mode="structure" title="Visualize heading hierarchy as a flowchart">Structure</button>
+        <button data-mode="both" title="Diagrams + Structure">Both</button>
+      </div>
+      <button class="btn-ghost" id="load-sample">Sample</button>
+      <button class="btn-ghost" id="clear">Clear</button>
+    </div>
+  </header>
+  <main>
+    <section class="pane input">
+      <div class="pane-head">
+        <span><span class="dot"></span>Input · Markdown</span>
+        <span id="counts">0 headings · 0 diagrams</span>
+      </div>
+      <textarea id="md" spellcheck="false" placeholder="Paste raw mermaid:&#10;&#10;sequenceDiagram&#10;  A->>B: Hello&#10;&#10;— OR full markdown with ```mermaid blocks and # headings."></textarea>
+    </section>
+    <section class="pane">
+      <div class="pane-head">
+        <span><span class="dot"></span>Output · Rendered</span>
+        <span id="render-status"></span>
+      </div>
+      <div class="output" id="output"></div>
+    </section>
+  </main>
+  <footer>
+    <span class="hint">Paste raw mermaid, fenced ```mermaid blocks, or full markdown — it figures out the right view</span>
+    <span id="status">ready</span>
+  </footer>
+
+<script>
+  mermaid.initialize({
+    startOnLoad: false,
+    securityLevel: 'loose',
+    theme: 'base',
+    themeVariables: {
+      fontFamily: 'JetBrains Mono, monospace',
+      fontSize: '13px',
+      primaryColor: '#fbf7ee',
+      primaryTextColor: '#1c1917',
+      primaryBorderColor: '#1c1917',
+      lineColor: '#1c1917',
+      secondaryColor: '#e8dfcb',
+      tertiaryColor: '#f3ece0',
+      mainBkg: '#fbf7ee',
+      nodeBorder: '#1c1917',
+      clusterBkg: '#f3ece0',
+      clusterBorder: '#1c1917',
+    },
+    flowchart: { curve: 'basis', padding: 20, nodeSpacing: 40, rankSpacing: 50 },
+    mindmap: { padding: 10 },
+  });
+
+  const SAMPLE = `# JioTV — Product Strategy
+
+## Vision
+Become the default living-room platform across India.
+
+## Pillars
+
+### Content depth
+Live + catch-up + originals + regional.
+
+### Distribution
+Native experience on every Jio device:
+- Android, iOS
+- KaiOS, JioBharat
+- JioImmerse, Android Go
+
+### Monetization
+Subscription, ad-supported, hybrid bundling.
+
+## Constraints
+- Sub-3s latency on live streams
+- Graceful degradation on low-RAM devices
+- GST-compliant billing flows
+
+## Flow example
+
+\`\`\`mermaid
+flowchart LR
+  U[User opens app] --> A{Authenticated?}
+  A -- yes --> H[Home feed]
+  A -- no --> L[Login screen]
+  L --> H
+  H --> P[Player]
+\`\`\`
+
+## State machine
+
+\`\`\`mermaid
+stateDiagram-v2
+  [*] --> Idle
+  Idle --> Buffering: play()
+  Buffering --> Playing: ready
+  Playing --> Paused: pause()
+  Paused --> Playing: resume()
+  Playing --> [*]: stop()
+\`\`\`
+`;
+
+  // ─── URL encoding for credential-free hosting ──────────────────────────────
+  // mermaid.ink serves SVGs at /svg/<base64-of-code> — no signup, public URL.
+  // mermaid.live serves the editor at /edit#pako:<compressed-state> — also no signup.
+
+  function urlSafeBase64FromString(str) {
+    // UTF-8 safe base64
+    const bytes = new TextEncoder().encode(str);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+    return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function urlSafeBase64FromUint8(u8) {
+    let binary = '';
+    for (let i = 0; i < u8.length; i++) binary += String.fromCharCode(u8[i]);
+    return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function mermaidInkUrl(code) {
+    return 'https://mermaid.ink/svg/' + urlSafeBase64FromString(code);
+  }
+
+  function mermaidInkPngUrl(code) {
+    return 'https://mermaid.ink/img/' + urlSafeBase64FromString(code);
+  }
+
+  function mermaidLiveUrl(code) {
+    // Full state JSON, pako-compressed → urlsafe base64
+    const state = JSON.stringify({
+      code: code,
+      mermaid: '{"theme":"default"}',
+      autoSync: true,
+      updateDiagram: true
+    });
+    const bytes = new TextEncoder().encode(state);
+    const compressed = pako.deflate(bytes, { level: 9 });
+    return 'https://mermaid.live/edit#pako:' + urlSafeBase64FromUint8(compressed);
+  }
+
+  // ─── Auto-cleanup for common mermaid syntax errors ─────────────────────────
+  // Right now the only fix is: `;` inside message/note text gets parsed as a
+  // statement separator. Replacing it with `.` preserves meaning and parses.
+  function autoFix(code) {
+    const fixes = [];
+    const lines = code.split('\n');
+    const fixed = lines.map((line, idx) => {
+      // Skip mermaid config directives — they legitimately use `;`
+      if (/^\s*%%\{/.test(line)) return line;
+      // Find the first `:` — in sequence diagrams this separates the
+      // arrow/note declaration from the message text. Semicolons after
+      // this point are inside text and should become periods.
+      const colonIdx = line.indexOf(':');
+      if (colonIdx === -1) return line;
+      const before = line.slice(0, colonIdx);
+      const after = line.slice(colonIdx);
+      if (after.includes(';')) {
+        const count = (after.match(/;/g) || []).length;
+        fixes.push(`line ${idx + 1}: replaced ${count} ';' with '.'`);
+        return before + after.replace(/;/g, '.');
+      }
+      return line;
+    }).join('\n');
+    return { code: fixed, fixes, changed: fixed !== code };
+  }
+
+  const mdEl = document.getElementById('md');
+  const outEl = document.getElementById('output');
+  const statusEl = document.getElementById('status');
+  const countsEl = document.getElementById('counts');
+  const renderStatusEl = document.getElementById('render-status');
+
+  let mode = 'diagrams';
+  document.querySelectorAll('#modes button').forEach(b => {
+    b.addEventListener('click', () => {
+      document.querySelectorAll('#modes button').forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+      mode = b.dataset.mode;
+      render();
+    });
+  });
+
+  document.getElementById('load-sample').addEventListener('click', () => {
+    mdEl.value = SAMPLE;
+    render();
+  });
+  document.getElementById('clear').addEventListener('click', () => {
+    mdEl.value = '';
+    render();
+  });
+
+  function extractHeadings(md) {
+    const lines = md.split('\n');
+    const headings = [];
+    let inFence = false;
+    for (const line of lines) {
+      if (/^\s*```/.test(line)) { inFence = !inFence; continue; }
+      if (inFence) continue;
+      const m = /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line);
+      if (m) headings.push({ level: m[1].length, text: m[2].trim() });
+    }
+    return headings;
+  }
+
+  const MERMAID_KEYWORDS = [
+    'flowchart', 'graph', 'sequenceDiagram', 'classDiagram',
+    'stateDiagram', 'stateDiagram-v2', 'erDiagram', 'journey',
+    'gantt', 'pie', 'requirementDiagram', 'gitGraph', 'mindmap',
+    'timeline', 'quadrantChart', 'sankey-beta', 'xychart-beta',
+    'block-beta', 'packet-beta', 'C4Context', 'C4Container',
+    'C4Component', 'C4Dynamic', 'C4Deployment'
+  ];
+
+  function isRawMermaid(md) {
+    const trimmed = md.trim();
+    if (!trimmed) return false;
+    if (/```/.test(trimmed)) return false; // has fences → treat as markdown
+    const firstLine = trimmed.split('\n')[0].trim();
+    return MERMAID_KEYWORDS.some(k =>
+      firstLine === k ||
+      firstLine.startsWith(k + ' ') ||
+      firstLine.startsWith(k + '\t') ||
+      firstLine.startsWith(k + ';')
+    );
+  }
+
+  function extractMermaid(md) {
+    const blocks = [];
+    const re = /```mermaid\s*\n([\s\S]*?)```/g;
+    let m;
+    while ((m = re.exec(md)) !== null) blocks.push({ code: m[1].trim(), raw: false });
+    if (blocks.length === 0 && isRawMermaid(md)) {
+      blocks.push({ code: md.trim(), raw: true });
+    }
+    return blocks;
+  }
+
+  function escapeLabel(s) {
+    return s
+      .replace(/["`]/g, '')
+      .replace(/[\[\]]/g, '')
+      .replace(/[<>]/g, '')
+      .replace(/\|/g, '/')
+      .replace(/\{|\}/g, '')
+      .slice(0, 80);
+  }
+
+  function headingsToFlowchart(headings) {
+    if (!headings.length) return null;
+    const lines = ['flowchart TD'];
+    const stack = [];
+    headings.forEach((h, i) => {
+      const id = 'n' + i;
+      const safe = escapeLabel(h.text);
+      const shape = h.level === 1 ? `(["${safe}"])` : h.level === 2 ? `["${safe}"]` : `("${safe}")`;
+      lines.push(`  ${id}${shape}`);
+      while (stack.length && stack[stack.length - 1].level >= h.level) stack.pop();
+      if (stack.length) {
+        lines.push(`  ${stack[stack.length - 1].id} --> ${id}`);
+      }
+      stack.push({ id, level: h.level });
+    });
+    // light styling per level
+    lines.push('  classDef l1 fill:#1c1917,stroke:#1c1917,color:#fbf7ee,font-weight:700;');
+    lines.push('  classDef l2 fill:#fbf7ee,stroke:#1c1917,color:#1c1917;');
+    lines.push('  classDef l3 fill:#e8dfcb,stroke:#1c1917,color:#1c1917;');
+    headings.forEach((h, i) => {
+      const cls = h.level === 1 ? 'l1' : h.level === 2 ? 'l2' : 'l3';
+      lines.push(`  class n${i} ${cls};`);
+    });
+    return lines.join('\n');
+  }
+
+  let counter = 0;
+  async function renderOne(code, label, kind) {
+    const block = document.createElement('div');
+    block.className = 'diagram-block';
+
+    const head = document.createElement('div');
+    head.className = 'db-head';
+    const left = document.createElement('span');
+    left.className = 'label';
+    const badge = document.createElement('span');
+    const kindClass = kind === 'embedded' ? ' embedded' : kind === 'raw' ? ' raw' : '';
+    badge.className = 'badge' + kindClass;
+    badge.textContent = kind === 'embedded' ? 'embedded' : kind === 'raw' ? 'raw' : 'structure';
+    left.appendChild(badge);
+    const labelText = document.createElement('span');
+    labelText.textContent = label;
+    left.appendChild(labelText);
+    head.appendChild(left);
+
+    const copyBtn = document.createElement('button');
+    copyBtn.className = 'copy-btn';
+    copyBtn.textContent = 'copy source';
+    copyBtn.addEventListener('click', () => {
+      navigator.clipboard.writeText(code).then(() => {
+        copyBtn.textContent = '✓ copied';
+        setTimeout(() => copyBtn.textContent = 'copy source', 1400);
+      });
+    });
+    head.appendChild(copyBtn);
+
+    const hostBtn = document.createElement('button');
+    hostBtn.className = 'host-btn';
+    hostBtn.textContent = '↗ host';
+    hostBtn.title = 'Get a public URL — no signup, no credentials';
+    hostBtn.style.display = 'none';
+    head.appendChild(hostBtn);
+    block.appendChild(head);
+
+    const body = document.createElement('div');
+    body.className = 'db-body';
+    block.appendChild(body);
+
+    const det = document.createElement('details');
+    det.className = 'code-view';
+    const sum = document.createElement('summary');
+    sum.textContent = 'view source';
+    const pre = document.createElement('pre');
+    pre.textContent = code;
+    det.appendChild(sum);
+    det.appendChild(pre);
+    block.appendChild(det);
+
+    outEl.appendChild(block);
+
+    try {
+      // Parse first so we get a real, line-numbered error instead of
+      // mermaid rendering a generic "syntax error in text" SVG.
+      await mermaid.parse(code);
+      const id = 'mmd-' + (++counter) + '-' + Date.now();
+      const { svg } = await mermaid.render(id, code);
+      body.innerHTML = svg;
+
+      // Build the credential-free host panel now that we know it parses.
+      const hostPanel = buildHostPanel(code);
+      block.insertBefore(hostPanel, body);
+      hostBtn.style.display = '';
+      hostBtn.addEventListener('click', () => {
+        const isOpen = hostPanel.classList.toggle('open');
+        hostBtn.classList.toggle('active', isOpen);
+        hostBtn.textContent = isOpen ? '× close' : '↗ host';
+      });
+    } catch (e) {
+      const raw = (e && e.message) ? e.message : String(e || 'Render failed');
+      const cleaned = raw.replace(/^Error: /, '').trim();
+      const err = document.createElement('div');
+      err.className = 'error';
+
+      const pre = document.createElement('pre');
+      pre.style.cssText = 'margin:0;white-space:pre-wrap;font-family:inherit;font-size:inherit;color:inherit;background:none;padding:0;';
+      pre.textContent = cleaned;
+      err.appendChild(pre);
+
+      // Try to auto-fix and verify the fix actually parses before offering it
+      const fixResult = autoFix(code);
+      let fixWorks = false;
+      if (fixResult.changed) {
+        try {
+          await mermaid.parse(fixResult.code);
+          fixWorks = true;
+        } catch (_) { /* fix didn't help; fall through to hints */ }
+      }
+
+      if (fixWorks) {
+        const fixBtn = document.createElement('button');
+        fixBtn.className = 'clean-btn';
+        const n = fixResult.fixes.length;
+        fixBtn.innerHTML = '<span class="sparkle">✦</span> Clean up &amp; retry · ' + n + ' fix' + (n !== 1 ? 'es' : '');
+        fixBtn.title = fixResult.fixes.join(' · ');
+        fixBtn.addEventListener('click', () => {
+          const fullText = mdEl.value;
+          if (fullText.includes(code)) {
+            mdEl.value = fullText.replace(code, fixResult.code);
+          } else {
+            mdEl.value = fixResult.code;
+          }
+          render();
+        });
+        err.appendChild(fixBtn);
+      } else {
+        // Surface a friendly hint for common gotchas we can't auto-fix
+        const hints = [];
+        if (/got 'INVALID'/i.test(cleaned) && /;/.test(code)) {
+          hints.push('Tip: mermaid treats `;` as a statement separator. Replace `;` with `.` or `,` inside message/note text.');
+        }
+        if (/got 'NEWLINE'/i.test(cleaned) && /;/.test(code)) {
+          hints.push('Tip: a `;` mid-message ends the statement early. Replace it with `.` or `,`.');
+        }
+        if (/got 'CURLY_OPEN'|got '\{'/i.test(cleaned)) {
+          hints.push('Tip: curly braces in labels can confuse the parser. Try removing or escaping `{` and `}`.');
+        }
+        if (hints.length) {
+          const hint = document.createElement('div');
+          hint.style.cssText = 'margin-top:10px;padding-top:10px;border-top:1px dashed currentColor;color:#1c1917;background:#fbf7ee;padding:10px;font-style:italic;';
+          hint.textContent = hints.join(' ');
+          err.appendChild(hint);
+        }
+      }
+
+      body.innerHTML = '';
+      body.appendChild(err);
+    }
+  }
+
+  // Build the credential-free hosting panel for a successfully-parsed diagram.
+  function buildHostPanel(code) {
+    const panel = document.createElement('div');
+    panel.className = 'host-panel';
+
+    const title = document.createElement('div');
+    title.className = 'hp-title';
+    title.innerHTML = '<span class="pulse"></span>Public URLs · no signup, no credentials';
+    panel.appendChild(title);
+
+    const rows = [
+      { label: 'Image (SVG)', url: mermaidInkUrl(code) },
+      { label: 'Image (PNG)', url: mermaidInkPngUrl(code) },
+      { label: 'Editor',      url: mermaidLiveUrl(code) },
+    ];
+
+    for (const r of rows) {
+      const row = document.createElement('div');
+      row.className = 'host-row';
+
+      const lab = document.createElement('span');
+      lab.className = 'hr-label';
+      lab.textContent = r.label;
+      row.appendChild(lab);
+
+      const input = document.createElement('input');
+      input.className = 'hr-url';
+      input.readOnly = true;
+      input.value = r.url;
+      input.addEventListener('focus', () => input.select());
+      row.appendChild(input);
+
+      const copyAction = document.createElement('button');
+      copyAction.className = 'hr-action';
+      copyAction.textContent = 'copy';
+      copyAction.addEventListener('click', () => {
+        navigator.clipboard.writeText(r.url).then(() => {
+          copyAction.textContent = '✓';
+          setTimeout(() => copyAction.textContent = 'copy', 1100);
+        });
+      });
+      row.appendChild(copyAction);
+
+      const openAction = document.createElement('a');
+      openAction.className = 'hr-action';
+      openAction.textContent = 'open';
+      openAction.href = r.url;
+      openAction.target = '_blank';
+      openAction.rel = 'noopener noreferrer';
+      row.appendChild(openAction);
+
+      panel.appendChild(row);
+    }
+
+    const note = document.createElement('div');
+    note.className = 'hp-note';
+    note.textContent = 'The diagram is encoded into the URL itself — paste it anywhere. mermaid.ink renders the image server-side; mermaid.live opens the diagram in their editor.';
+    panel.appendChild(note);
+
+    return panel;
+  }
+
+  let renderToken = 0;
+  async function render() {
+    const token = ++renderToken;
+    const md = mdEl.value;
+    const headings = extractHeadings(md);
+    const blocks = extractMermaid(md);
+
+    countsEl.textContent =
+      `${headings.length} heading${headings.length !== 1 ? 's' : ''} · ` +
+      `${blocks.length} diagram${blocks.length !== 1 ? 's' : ''}`;
+
+    outEl.innerHTML = '';
+    let produced = 0;
+
+    if (mode === 'structure' || mode === 'both') {
+      const code = headingsToFlowchart(headings);
+      if (code) {
+        await renderOne(code, 'Heading hierarchy → flowchart', 'structure');
+        if (token !== renderToken) return;
+        produced++;
+      }
+    }
+
+    if (mode === 'diagrams' || mode === 'both') {
+      for (let i = 0; i < blocks.length; i++) {
+        const b = blocks[i];
+        const label = b.raw
+          ? 'Raw mermaid input'
+          : (blocks.length === 1 ? 'Fenced block' : `Fenced block #${i + 1}`);
+        const kind = b.raw ? 'raw' : 'embedded';
+        await renderOne(b.code, label, kind);
+        if (token !== renderToken) return;
+        produced++;
+      }
+    }
+
+    if (produced === 0) {
+      const e = document.createElement('div');
+      e.className = 'empty';
+      if (!md.trim()) {
+        e.innerHTML = 'Paste markdown or mermaid to begin.<span class="e-mono">try the Sample button</span>';
+      } else if (mode === 'diagrams') {
+        e.innerHTML = 'No mermaid found.<span class="e-mono">paste raw mermaid or a ```mermaid block</span>';
+      } else {
+        e.innerHTML = 'No headings found.<span class="e-mono">add lines like # or ##</span>';
+      }
+      outEl.appendChild(e);
+    }
+    statusEl.textContent = 'rendered · ' + new Date().toLocaleTimeString();
+    renderStatusEl.textContent = produced ? produced + ' rendered' : '';
+  }
+
+  let t;
+  mdEl.addEventListener('input', () => {
+    clearTimeout(t);
+    t = setTimeout(render, 220);
+  });
+
+  // initialize with sample so the tool is immediately useful
+  mdEl.value = SAMPLE;
+  render();
+</script>
+</body>
+</html>
